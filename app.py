@@ -115,25 +115,24 @@ def generate_web_link(query_or_url):
     q = query_or_url.strip().rstrip(".!?")
     lower_q = q.lower()
 
-    # Remove filler words like "the", "website", "site"
     clean_key = re.sub(r"^(the\s+)", "", lower_q)
     clean_key = re.sub(r"\s+(website|site|page)$", "", clean_key).strip()
 
-    # 1. Direct full URL
     if lower_q.startswith(("http://", "https://")):
         return q, q
-    # 2. Known popular site match
     elif clean_key in KNOWN_SITES:
         return KNOWN_SITES[clean_key], clean_key.title()
-    # 3. Domain typed directly (e.g., "nasa.gov", "bom.gov.au", "bbc.co.uk")
     elif "." in clean_key and " " not in clean_key:
         return f"https://{clean_key}", clean_key
-    # 4. Anything else -> Google Search
     else:
-        return f"https://google.com/search?q={urllib.parse.quote(q)}", f"Google Search: {q}"
+        return f"https://google.com{urllib.parse.quote(q)}", f"Google Search: {q}"
 
-# 5. Lightweight Cloud AI Brain
+# 5. OpenRouter Cloud AI Brain
 def ask_jarvis_brain(history, user_cmd):
+    api_key = st.secrets.get("OPENROUTER_API_KEY", "")
+    if not api_key:
+        return "My OpenRouter API key is missing from Streamlit Secrets, Sir."
+
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     for msg in history[-6:]:
         messages.append({"role": msg["role"], "content": msg["content"]})
@@ -141,14 +140,25 @@ def ask_jarvis_brain(history, user_cmd):
 
     try:
         resp = requests.post(
-            "https://pollinations.ai",
-            json={"messages": messages, "model": "openai"},
-            timeout=15
+            "https://openrouter.ai",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": "openrouter/free",
+                "messages": messages,
+            },
+            timeout=20,
         )
-        if resp.status_code == 200 and resp.text.strip():
-            return resp.text.strip()
+        if resp.status_code == 200:
+            data = resp.json()
+            reply = data["choices"]["message"]["content"].strip()
+            if reply:
+                return reply
     except Exception:
         pass
+
     return "My cloud neural link is momentarily busy, but I am still at your service, Sir."
 
 def process_command(cmd, history):
@@ -162,10 +172,8 @@ def process_command(cmd, history):
         raw_reply = f"It is currently {info['time']}, Sir. Cloud CPU usage is at {info['cpu_usage']} and RAM is at {info['ram_usage']}."
         return enforce_sir(raw_reply), None, None
 
-    # Match "open ...", "go to ...", "launch ...", "search ...", "google ..."
     nav_match = re.match(r"^(?:open|go to|launch|visit|search for|search|google|look up)\s+(.+)$", lower_cmd)
     if nav_match:
-        # Preserve original casing for search queries
         prefix_len = len(cmd) - len(nav_match.group(1))
         target = cmd[prefix_len:].strip()
         url, label = generate_web_link(target)
