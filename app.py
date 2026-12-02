@@ -154,13 +154,17 @@ def ask_jarvis_brain(history, user_cmd):
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
+                "Accept": "application/json",
+                "HTTP-Referer": "https://streamlit.app",
+                "X-Title": "JARVIS Assistant",
+                "User-Agent": "JARVIS-Streamlit/1.0",
             },
             json={
                 "model": "openrouter/free",
                 "messages": messages,
                 "max_tokens": 120,
             },
-            timeout=10,
+            timeout=12,
         )
         if not resp.text.strip():
             return f"OpenRouter returned an empty body with status {resp.status_code}, Sir."
