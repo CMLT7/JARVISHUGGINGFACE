@@ -52,7 +52,12 @@ async def generate_tts(text):
         return None
 
 def text_to_speech(text):
-    return asyncio.run(generate_tts(text))
+    try:
+        return asyncio.run(generate_tts(text))
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        return loop.run_until_complete(generate_tts(text))
 
 # 4. Perth AWST Time & System Tools
 def get_system_info():
@@ -102,6 +107,7 @@ KNOWN_SITES = {
     "maps": "https://google.com",
     "google maps": "https://google.com",
     "weather": "https://bom.gov.au",
+    "bom": "https://bom.gov.au",
     "abc": "https://abc.net.au",
     "news": "https://abc.net.au",
     "roblox": "https://roblox.com",
@@ -127,9 +133,13 @@ def generate_web_link(query_or_url):
     else:
         return f"https://google.com{urllib.parse.quote(q)}", f"Google Search: {q}"
 
-# 5. OpenRouter Cloud AI Brain
+# 5. OpenRouter Cloud AI Brain with Multi-Model Fallback
 def ask_jarvis_brain(history, user_cmd):
-    api_key = st.secrets.get("OPENROUTER_API_KEY", "")
+    try:
+        api_key = st.secrets.get("OPENROUTER_API_KEY", "").strip()
+    except Exception:
+        api_key = ""
+
     if not api_key:
         return "My OpenRouter API key is missing from Streamlit Secrets, Sir."
 
@@ -138,28 +148,40 @@ def ask_jarvis_brain(history, user_cmd):
         messages.append({"role": msg["role"], "content": msg["content"]})
     messages.append({"role": "user", "content": user_cmd})
 
-    try:
-        resp = requests.post(
-            "https://openrouter.ai",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "openrouter/free",
-                "messages": messages,
-            },
-            timeout=20,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            reply = data["choices"]["message"]["content"].strip()
-            if reply:
-                return reply
-    except Exception:
-        pass
+    models_to_try = [
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "google/gemma-3-27b-it:free",
+        "openrouter/free",
+    ]
 
-    return "My cloud neural link is momentarily busy, but I am still at your service, Sir."
+    last_error = "Unknown error"
+    for model_id in models_to_try:
+        try:
+            resp = requests.post(
+                "https://openrouter.ai",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model_id,
+                    "messages": messages,
+                },
+                timeout=20,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                choices = data.get("choices", [])
+                if choices and "message" in choices[0]:
+                    reply = choices[0]["message"].get("content", "").strip()
+                    if reply:
+                        return reply
+            else:
+                last_error = f"HTTP {resp.status_code}"
+        except Exception as e:
+            last_error = type(e).__name__
+
+    return f"My neural link hit a snag ({last_error}), Sir."
 
 def process_command(cmd, history):
     lower_cmd = cmd.lower().strip()
@@ -218,6 +240,10 @@ if prompt := st.chat_input("Give an order, Sir..."):
                 audio_file = text_to_speech(reply)
                 if audio_file and os.path.exists(audio_file):
                     st.audio(audio_file, format="audio/mp3", autoplay=True)
+                    try:
+                        os.remove(audio_file)
+                    except Exception:
+                        pass
 
     st.session_state.messages.append({
         "role": "assistant",
