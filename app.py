@@ -133,15 +133,15 @@ def generate_web_link(query_or_url):
     else:
         return f"https://google.com{urllib.parse.quote(q)}", f"Google Search: {q}"
 
-# 5. Fast OpenRouter Cloud AI Brain
+# 5. Hugging Face Cloud AI Brain
 def ask_jarvis_brain(history, user_cmd):
     try:
-        api_key = st.secrets.get("OPENROUTER_API_KEY", "").strip()
+        hf_token = st.secrets.get("HF_TOKEN", "").strip()
     except Exception:
-        api_key = ""
+        hf_token = ""
 
-    if not api_key:
-        return "My OpenRouter API key is missing from Streamlit Secrets, Sir."
+    if not hf_token:
+        return "My HF_TOKEN is missing from Streamlit Secrets, Sir."
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     for msg in history[-4:]:
@@ -150,31 +150,19 @@ def ask_jarvis_brain(history, user_cmd):
 
     try:
         resp = requests.post(
-            "https://openrouter.ai",
+            "https://huggingface.co",
             headers={
-                "Authorization": f"Bearer {api_key}",
+                "Authorization": f"Bearer {hf_token}",
                 "Content-Type": "application/json",
-                "Accept": "application/json",
-                "HTTP-Referer": "https://streamlit.app",
-                "X-Title": "JARVIS Assistant",
-                "User-Agent": "JARVIS-Streamlit/1.0",
             },
             json={
-                "model": "openrouter/free",
+                "model": "Qwen/Qwen2.5-7B-Instruct",
                 "messages": messages,
                 "max_tokens": 120,
             },
             timeout=12,
         )
-        if not resp.text.strip():
-            return f"OpenRouter returned an empty body with status {resp.status_code}, Sir."
-
-        try:
-            data = resp.json()
-        except Exception:
-            preview = re.sub(r"\s+", " ", resp.text)[:80]
-            return f"Non-JSON reply ({resp.status_code}): {preview}, Sir."
-
+        data = resp.json()
         if resp.status_code == 200 and "choices" in data:
             choices = data.get("choices", [])
             if choices and "message" in choices[0]:
@@ -182,8 +170,10 @@ def ask_jarvis_brain(history, user_cmd):
                 if reply:
                     return reply
 
-        err_msg = data.get("error", {}).get("message", f"HTTP {resp.status_code}")
-        return f"OpenRouter error: {err_msg}, Sir."
+        err_msg = data.get("error", {})
+        if isinstance(err_msg, dict):
+            err_msg = err_msg.get("message", f"HTTP {resp.status_code}")
+        return f"Hugging Face error: {err_msg}, Sir."
 
     except Exception as e:
         return f"Connection error ({type(e).__name__}), Sir."
