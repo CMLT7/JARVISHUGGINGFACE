@@ -133,7 +133,7 @@ def generate_web_link(query_or_url):
     else:
         return f"https://google.com{urllib.parse.quote(q)}", f"Google Search: {q}"
 
-# 5. OpenRouter Cloud AI Brain with Multi-Model Fallback
+# 5. Fast OpenRouter Cloud AI Brain
 def ask_jarvis_brain(history, user_cmd):
     try:
         api_key = st.secrets.get("OPENROUTER_API_KEY", "").strip()
@@ -144,44 +144,45 @@ def ask_jarvis_brain(history, user_cmd):
         return "My OpenRouter API key is missing from Streamlit Secrets, Sir."
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    for msg in history[-6:]:
+    for msg in history[-4:]:
         messages.append({"role": msg["role"], "content": msg["content"]})
     messages.append({"role": "user", "content": user_cmd})
 
-    models_to_try = [
-        "meta-llama/llama-3.3-70b-instruct:free",
-        "google/gemma-3-27b-it:free",
-        "openrouter/free",
-    ]
+    try:
+        resp = requests.post(
+            "https://openrouter.ai",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": "openrouter/free",
+                "messages": messages,
+                "max_tokens": 120,
+            },
+            timeout=10,
+        )
+        if not resp.text.strip():
+            return f"OpenRouter returned an empty body with status {resp.status_code}, Sir."
 
-    last_error = "Unknown error"
-    for model_id in models_to_try:
         try:
-            resp = requests.post(
-                "https://openrouter.ai",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model_id,
-                    "messages": messages,
-                },
-                timeout=20,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                choices = data.get("choices", [])
-                if choices and "message" in choices[0]:
-                    reply = choices[0]["message"].get("content", "").strip()
-                    if reply:
-                        return reply
-            else:
-                last_error = f"HTTP {resp.status_code}"
-        except Exception as e:
-            last_error = type(e).__name__
+            data = resp.json()
+        except Exception:
+            preview = re.sub(r"\s+", " ", resp.text)[:80]
+            return f"Non-JSON reply ({resp.status_code}): {preview}, Sir."
 
-    return f"My neural link hit a snag ({last_error}), Sir."
+        if resp.status_code == 200 and "choices" in data:
+            choices = data.get("choices", [])
+            if choices and "message" in choices[0]:
+                reply = choices[0]["message"].get("content", "").strip()
+                if reply:
+                    return reply
+
+        err_msg = data.get("error", {}).get("message", f"HTTP {resp.status_code}")
+        return f"OpenRouter error: {err_msg}, Sir."
+
+    except Exception as e:
+        return f"Connection error ({type(e).__name__}), Sir."
 
 def process_command(cmd, history):
     lower_cmd = cmd.lower().strip()
